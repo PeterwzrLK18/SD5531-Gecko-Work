@@ -1,0 +1,42 @@
+stage=controller_test mode=debug phase=stopped level_percent=0 target_raw_percent=0 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=0 resolution_bits=10 raw_percent=0 duty=0/1023 quantized_percent=0.00 rotation_feedback=none
+controller_checks=PASS checked=130 failed=0
+result=OK
+stage=controller_test mode=debug phase=running level_percent=none target_raw_percent=100 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=1000 resolution_bits=10 raw_percent=100 duty=1023/1023 quantized_percent=100.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=stopped level_percent=none target_raw_percent=0 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=0 resolution_bits=10 raw_percent=0 duty=0/1023 quantized_percent=0.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=running level_percent=1 target_raw_percent=50 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=1000 resolution_bits=10 raw_percent=50 duty=512/1023 quantized_percent=50.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=running level_percent=50 target_raw_percent=75 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=1000 resolution_bits=10 raw_percent=75 duty=767/1023 quantized_percent=74.90 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=running level_percent=100 target_raw_percent=100 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=1000 resolution_bits=10 raw_percent=100 duty=1023/1023 quantized_percent=100.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=stopped level_percent=none target_raw_percent=0 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=0 resolution_bits=10 raw_percent=0 duty=0/1023 quantized_percent=0.00 rotation_feedback=none
+ERR INVALID_COMMAND: output unchanged; send newline to reset input
+ERR INVALID_VALUE: use p0..p100 or l0..l100 then newline; output unchanged
+result=OK
+stage=controller_test mode=debug phase=running level_percent=none target_raw_percent=100 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=1000 resolution_bits=10 raw_percent=100 duty=1023/1023 quantized_percent=100.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=stopped level_percent=0 target_raw_percent=0 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=0 resolution_bits=10 raw_percent=0 duty=0/1023 quantized_percent=0.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=running level_percent=1 target_raw_percent=50 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=1000 resolution_bits=10 raw_percent=50 duty=512/1023 quantized_percent=50.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=stopped level_percent=0 target_raw_percent=0 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=0 resolution_bits=10 raw_percent=0 duty=0/1023 quantized_percent=0.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=running level_percent=1 target_raw_percent=50 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=1000 resolution_bits=10 raw_percent=50 duty=512/1023 quantized_percent=50.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=stopped level_percent=0 target_raw_percent=0 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=0 resolution_bits=10 raw_percent=0 duty=0/1023 quantized_percent=0.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=running level_percent=1 target_raw_percent=50 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=1000 resolution_bits=10 raw_percent=50 duty=512/1023 quantized_percent=50.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=stopped level_percent=0 target_raw_percent=0 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=0 resolution_bits=10 raw_percent=0 duty=0/1023 quantized_percent=0.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=running level_percent=1 target_raw_percent=50 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=1000 resolution_bits=10 raw_percent=50 duty=512/1023 quantized_percent=50.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=stopped level_percent=0 target_raw_percent=0 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=0 resolution_bits=10 raw_percent=0 duty=0/1023 quantized_percent=0.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=stopped level_percent=0 target_raw_percent=0 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=0 resolution_bits=10 raw_percent=0 duty=0/1023 quantized_percent=0.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=running level_percent=1 target_raw_percent=50 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=1000 resolution_bits=10 raw_percent=50 duty=512/1023 quantized_percent=50.00 rotation_feedback=none
+result=OK
+stage=controller_test mode=debug phase=stopped level_percent=0 target_raw_percent=0 driver=ready gpio=12 configured_freq_hz=1000 reported_freq_hz=0 resolution_bits=10 raw_percent=0 duty=0/1023 quantized_percent=0.00 rotation_feedback=none

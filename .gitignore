@@ -1,0 +1,21 @@
+# Arduino / C++ 编译产物；源码和测试记录保留在版本管理中。
+build/
+*.o
+*.a
+*.d
+*.elf
+*.bin
+*.map
+
+# 本机私有配置；共享示例配置仍可提交。
+.env
+.env.*
+!.env.example
+!.env.sample
+secrets.h
+arduino_secrets.h
+
+# 操作系统生成的文件。
+.DS_Store
+Thumbs.db
+desktop.ini
