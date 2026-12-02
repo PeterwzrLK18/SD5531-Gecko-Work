@@ -3,7 +3,8 @@
 这里只放整机架构、共享接口和跨模块约定。
 
 - [协作约定](协作约定.md)：模块目录、开发分支、Pull Request与版本标记。
-- 风扇专属资料在 [modules/fan-control/docs](../modules/fan-control/docs/使用说明.md)。
+- [EasyEDA硬件设计目录](hardware/easyeda/README.md)：整板原理图源文件与预览的存放位置，当前等待加入设计文件。
+- 风扇专属资料在 [四线风扇台架说明](../modules/fan-control/README.md)。
 - 传感器、运动模块各自在自己的目录维护文档。
 
 当前尚未提交整机原理图、组间最终接口或集成测试结果；不创建空白报告冒充已完成交付。

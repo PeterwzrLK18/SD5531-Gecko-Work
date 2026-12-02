@@ -6,7 +6,7 @@
 
 | 目录 | 内容 | 状态 |
 | --- | --- | --- |
-| [fan-control](modules/fan-control/README.md) | ESP32-C3 + D4184风扇本地控制 | 已有源码与测试记录，仍有硬件待测项 |
+| [fan-control](modules/fan-control/README.md) | ESP32-C3 与 12 V 四线风扇本地控制 | 已有固件，实物验收待完成 |
 | [sensor](modules/sensor/README.md) | 传感器模块预留目录 | 待成员提交，尚无实现 |
 | [motion](modules/motion/README.md) | 运动模块预留目录 | 待成员提交，尚无实现 |
 
@@ -23,20 +23,23 @@
 │  ├─ fan-control/
 │  │  ├─ README.md
 │  │  ├─ AGENTS.md
-│  │  ├─ firmware/FanDebug/
-│  │  └─ docs/
+│  │  └─ firmware/FanFourWire/
 │  ├─ sensor/README.md
 │  └─ motion/README.md
 └─ docs/
    ├─ README.md
-   └─ 协作约定.md
+   ├─ 协作约定.md
+   └─ hardware/easyeda/
+      ├─ README.md
+      ├─ source/
+      └─ exports/
 ```
 
 ## 风扇模块入口
 
-Arduino打开 [FanDebug.ino](modules/fan-control/firmware/FanDebug/FanDebug.ino)，保留同目录全部文件。
+在 Arduino IDE 打开 [FanFourWire.ino](modules/fan-control/firmware/FanFourWire/FanFourWire.ino)。
 
-当前GPIO12、1000Hz/10位、归一化运行映射原始50～100%、停止0%、直接起转且助推禁用。环境与实际验证范围见 [风扇使用说明](modules/fan-control/docs/使用说明.md) 和 [测试记录](modules/fan-control/docs/测试记录与待办.md)。Remote本周暂缓，MQTT尚未实现。
+接线、串口命令和待验收项目见 [四线风扇台架说明](modules/fan-control/README.md)。
 
 ## 协作与版本
 
@@ -46,6 +49,6 @@ Arduino打开 [FanDebug.ino](modules/fan-control/firmware/FanDebug/FanDebug.ino)
 
 ## 本地资料与共享范围
 
-仓库不包含本机同级“资料”目录中的参考PDF和图片，也尚未包含EasyEDA原理图工程。当前接线说明在风扇模块文档内；可复用或可公开的硬件设计文件确认后再加入对应模块，整机设计放根docs中。
+仓库不包含本机同级“资料”目录中的参考PDF和图片，也尚未包含EasyEDA原理图工程。整板设计已准备 [EasyEDA目录](docs/hardware/easyeda/README.md)，源文件放source/、预览放exports/；当前接线说明在风扇模块文档内。单模块专属硬件设计放对应模块的hardware/。
 
 保留测试证据，未执行的测试标为待测。凭据放本机私有配置，共享示例提供占位值，遵守根.gitignore规则。
