@@ -1,29 +1,24 @@
-# 本地风扇控制原型
+# 四线风扇控制
 
-本模块位于仓库的modules/fan-control；返回 [仓库首页](../../README.md)。以下firmware/和docs/路径均相对于本模块。Arduino入口完整仓库路径为modules/fan-control/firmware/FanDebug/FanDebug.ino。
+SD5531 Team 05 通风模块。主控使用 ESP32-C3，控制两路 12 V 四线风扇，支持串口调速、TACH 转速反馈和 WebSocket 控制。
 
-更新：2026-11-04。当前范围：合宙ESP32-C3经典款 + D4184 + 5V两线风扇的本地串口控制，Remote本周暂缓。
-
-**先阅读 [使用说明](docs/使用说明.md)**：接线、Arduino设置、上传、日常操作、完整命令和故障排查。
-
-当前PWM为 **GPIO12（IO12，第4孔位）**，1000Hz/10位，归一化运行映射原始50%～100%，直接起转、助推禁用。GPIO12共用D4 LED，保持DIO。用户已上传并完成130项软件自检，档位及多次启停日志正常，初步反馈复测通过；未逐项提供的电压及机械观察不记为已完成，详见测试记录。
-
-## 文档
-
-| 文档 | 用途 |
+| Arduino 工程 | 用途 |
 | --- | --- |
-| [使用说明](docs/使用说明.md) | 接线、上传、首次检查、日常命令和排查 |
-| [硬件与开发说明](docs/硬件与开发说明.md) | 当前配置、分层架构、头文件配置入口和换脚说明 |
-| [测试记录与待办](docs/测试记录与待办.md) | 已验证证据、GPIO12待测清单、六项任务状态 |
-| [历史开发摘要](docs/archive/历史开发摘要.md) | 简要保留GPIO5实测、参数决策和迁移经过 |
-| [MQTT接口草案摘要](docs/archive/MQTT接口草案摘要.md) | 暂缓、未冻结、未实现的后续设计 |
+| [FanFourWire](firmware/FanFourWire/FanFourWire.ino) | 当前主控固件，支持 PWM、TACH、串口和 WebSocket |
+| [FanSwapTest](firmware/FanSwapTest/FanSwapTest.ino) | 台架诊断，复测 PWM 和 TACH |
+| [FanDebug](firmware/FanDebug/FanDebug.ino) | 早期两线风扇原型，对应 [旧版文档](docs/使用说明.md) |
 
-## 源码
+## 编译和接线
 
-Arduino打开 [FanDebug.ino](firmware/FanDebug/FanDebug.ino)，同目录文件全部保留。引脚和硬件参数集中于 [HardwareConfig.h](firmware/FanDebug/HardwareConfig.h)。
+- 板卡选择 **AirM2M_CORE_ESP32C3**，Arduino-ESP32 **3.3.12**，分区 **No OTA (2 MB APP / 2 MB SPIFFS)**，串口和上传速率 **115200**。
+- 主控依赖 **ArduinoJson 7** 和 **WebSockets**。从上表打开相应的 `.ino` 工程并保留同目录源码。
+- Fan 1 采用 GPIO8 PWM、GPIO0 TACH。Fan 2 采用 GPIO9 PWM、GPIO1 TACH。两路主控均使用 25 kHz PWM 和 2 ms TACH 静默窗口，每转按 2 脉冲估算。
+- PWM 线经同相驱动级连接。ESP32、驱动板与风扇供电共地。TACH 进入 ESP32 前须兼容 3.3 V。接线后先在风扇 12 V 断开的状态下确认 ESP32 能启动。
 
-常用：`l1`最低档、`l50`中间档、`l100`最高档、`l0`停止、`?`查询、`!`停止并取消输入。`p50`为原始50%，不同于归一化50级。串口115200，New Line。
+## 串口与联网
 
-无测速反馈，状态不代表确认转动或实测RPM/风量。当前没有MQTT通信、传感器及自动联动。
+串口监视器设置 115200、换行 LF。主控可用 `?` 查询状态、`p 2 50` 将 Fan 2 调到 50%，或用 `test 2` 扫描四档。无 Wi-Fi 配置时可以使用串口调试。
 
-原00～09十份分步文档已合并，过期步骤与重复说明已清理；后续直接更新以上文档，不另建同内容“最新版”。本次整理未修改固件，不需要重新烧录。
+首次联网时，在 FanFourWire 目录建立本机私有的 `secrets.h`，按需定义 `VENT_WIFI_SSID`、`VENT_WIFI_PASSWORD` 和 `VENT_DEVICE_ID`。固件优先读取板上有效的 LittleFS 配置。
+
+两套工程均已通过本次编译验证。此前台架记录验证了新 TACH 引脚的全速读数，低速误计数仍待解决。本次发布未烧录或重做硬件验证。

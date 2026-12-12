@@ -6,7 +6,7 @@
 - sensor和motion当前只有占位说明，不推断其硬件、接口、负责人或完成状态。
 - 保持功能解耦，关键逻辑写清原因、边界和单位。硬件阈值需讨论和实测，不将实验值当作验证结论。
 - 区分软件检查、硬件观察和待测项，不把未执行测试写为通过。
-- 当前用户要求以本地风扇功能收尾为范围，Remote本周暂缓；不得因存在MQTT草案而主动推进网络实现。
-- 本地仓库目录仍名为Fan Control，不擅自移动整个工作区或修改IDE外部设置。Arduino入口已迁移至modules/fan-control/firmware/FanDebug/FanDebug.ino。
+- 通风模块当前使用串口和 WebSocket 控制。历史 MQTT 草案保留供参考。
+- 本地仓库目录仍名为Fan Control，不擅自移动整个工作区或修改IDE外部设置。Arduino入口已迁移至modules/fan-control/firmware/FanFourWire/FanFourWire.ino。
 - 根.gitignore作用于所有模块；不提交私有凭据、编译缓存或无关本机文件。
 - 初始化Git、提交、推送、创建分支/标签及GitHub设置应按用户后续指令进行，本次结构整理不代表已发布。
