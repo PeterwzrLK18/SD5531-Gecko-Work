@@ -1,6 +1,6 @@
 # 四线风扇控制
 
-SD5531 Team 05 通风模块。主控使用 ESP32-C3，控制两路 12 V 四线风扇，支持串口调速、TACH 转速反馈和 WebSocket 控制。
+Likai Wang 在 SD5531 Team 05 项目中开发的通风固件。主控使用 ESP32-C3，控制两路 12 V 四线风扇，支持串口调速、TACH 转速反馈和 WebSocket 控制。
 
 | Arduino 工程 | 用途 |
 | --- | --- |
