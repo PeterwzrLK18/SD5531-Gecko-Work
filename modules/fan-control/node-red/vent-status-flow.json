@@ -1,0 +1,850 @@
+[
+  {
+    "id": "vent_status_tab",
+    "type": "tab",
+    "label": "vent 状态",
+    "disabled": false,
+    "info": "风扇状态、PWM 控制与持久化配置。WebSocket 默认连接 vent00.local，必要时替换为串口打印的 IP。"
+  },
+  {
+    "id": "vent_status_dashboard",
+    "type": "ui_tab",
+    "name": "vent 状态",
+    "icon": "dashboard",
+    "order": 1,
+    "disabled": false,
+    "hidden": false
+  },
+  {
+    "id": "vent_status_group",
+    "type": "ui_group",
+    "name": "风扇状态",
+    "tab": "vent_status_dashboard",
+    "order": 1,
+    "disp": true,
+    "width": "12",
+    "collapse": false
+  },
+  {
+    "id": "vent_status_client",
+    "type": "websocket-client",
+    "path": "ws://vent00.local/ws",
+    "tls": "",
+    "wholemsg": "false",
+    "hb": "15",
+    "subprotocol": ""
+  },
+  {
+    "id": "vent_status_connection",
+    "type": "status",
+    "z": "vent_status_tab",
+    "name": "vent 连接状态",
+    "scope": [
+      "vent_status_out"
+    ],
+    "x": 140,
+    "y": 20,
+    "wires": [
+      [
+        "vent_status_request"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_timer",
+    "type": "inject",
+    "z": "vent_status_tab",
+    "name": "每 2 秒读状态",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "2",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "0.5",
+    "payload": "",
+    "payloadType": "date",
+    "x": 140,
+    "y": 60,
+    "wires": [
+      [
+        "vent_status_request"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_button",
+    "type": "ui_button",
+    "z": "vent_status_tab",
+    "name": "读设备状态",
+    "group": "vent_status_group",
+    "order": 1,
+    "width": 3,
+    "height": 1,
+    "passthru": false,
+    "label": "读设备状态",
+    "tooltip": "",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "refresh",
+    "payload": "true",
+    "payloadType": "bool",
+    "topic": "",
+    "topicType": "str",
+    "x": 140,
+    "y": 100,
+    "wires": [
+      [
+        "vent_status_request"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_request",
+    "type": "function",
+    "z": "vent_status_tab",
+    "name": "vent 心跳状态机",
+    "func": "const replyTimeoutMs = 1500;\nconst maxTimeouts = 5;\nconst recoveryIntervalMs = 15000;\nconst now = Date.now();\nconst state = context.get(\"statusCheck\");\nconst output = [null, null, null, null, null, null];\n\nfunction show(text, fill, clearReadings = false) {\n    node.status({fill, shape: fill === \"green\" ? \"dot\" : \"ring\", text});\n    output[1] = {payload: text};\n    if (clearReadings) {\n        output[2] = {payload: \"—\"};\n        output[3] = {payload: \"—\"};\n        output[4] = {payload: \"—\"};\n    }\n}\n\nfunction requestStatus() {\n    const sequence = ((flow.get(\"sequence\") || 0) + 1) >>> 0;\n    flow.set(\"sequence\", sequence);\n    state.pending = {sequence, deadline: now + replyTimeoutMs};\n    output[0] = {payload: JSON.stringify({c: \"GetStatus\", sn: sequence})};\n}\n\nif (msg.status) {\n    const open = msg.status.fill === \"green\" && msg.status.shape === \"dot\";\n    const session = msg.status._session?.id;\n    if (open) {\n        if (state.connected && state.session === session) return null;\n        Object.assign(state, {connected: true, session, phase: \"checking\",\n            pending: null, timeouts: 0, recoveryAt: 0});\n        show(\"核查中 · 等待首次状态回执\", \"yellow\", true);\n        requestStatus();\n    } else {\n        if (state.phase === \"disconnected\" && !state.connected) return null;\n        Object.assign(state, {connected: false, session: null, phase: \"disconnected\",\n            pending: null, timeouts: 0, recoveryAt: 0});\n        show(\"断连 · 等待 WebSocket 重连\", \"red\", true);\n    }\n} else if (msg._session?.type === \"websocket\") {\n    const result = msg.payload;\n    // 固件也会主动发 heartbeat，只有本次 GetStatus 的有效回执才能恢复在线。\n    if (!state.connected || !state.pending || now >= state.pending.deadline ||\n        (state.session && msg._session.id !== state.session) ||\n        !result || result.r !== \"GetStatus\" || result.s !== true ||\n        result.sn !== state.pending.sequence || result.dtype !== \"vent\" ||\n        !Number.isInteger(result.did) || !Array.isArray(result.fans)) return null;\n    state.pending = null;\n    state.phase = \"online\";\n    state.timeouts = 0;\n    state.recoveryAt = 0;\n    node.status({fill: \"green\", shape: \"dot\", text: \"在线\"});\n    output[5] = msg;\n} else if (!state.connected) {\n    if (state.phase !== null) return null;\n    show(\"等待 WebSocket 连接\", \"grey\", true);\n    state.phase = \"waiting\";\n} else {\n    if (state.pending) {\n        if (now < state.pending.deadline) return null;\n        state.pending = null;\n        if (state.phase === \"disconnected\") {\n            state.recoveryAt = now + recoveryIntervalMs;\n        } else {\n            state.timeouts += 1;\n            if (state.timeouts >= maxTimeouts) {\n                state.phase = \"disconnected\";\n                state.recoveryAt = now + recoveryIntervalMs;\n                show(\"断连 · 连续 \" + maxTimeouts + \" 次状态超时\", \"red\", true);\n            } else {\n                state.phase = \"checking\";\n                show(\"核查中 · 状态超时 \" + state.timeouts + \"/\" + maxTimeouts, \"yellow\", true);\n            }\n        }\n    }\n    // 握手仍在时，断连状态只发送单次低频探测，直到收到有效回执。\n    if (state.phase !== \"disconnected\" || now >= state.recoveryAt) requestStatus();\n}\ncontext.set(\"statusCheck\", state);\nreturn output;",
+    "outputs": 6,
+    "noerr": 0,
+    "initialize": "// 每次启动从等待连接开始，避免沿用旧会话和未完成的请求。\ncontext.set(\"statusCheck\", {connected: false, session: null, phase: null,\n    pending: null, timeouts: 0, recoveryAt: 0});",
+    "finalize": "",
+    "libs": [],
+    "x": 390,
+    "y": 80,
+    "wires": [
+      [
+        "vent_status_out"
+      ],
+      [
+        "vent_status_device"
+      ],
+      [
+        "vent_status_fan1"
+      ],
+      [
+        "vent_status_fan2"
+      ],
+      [
+        "vent_status_utc"
+      ],
+      [
+        "vent_status_format"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_out",
+    "type": "websocket out",
+    "z": "vent_status_tab",
+    "name": "发送状态请求",
+    "server": "",
+    "client": "vent_status_client",
+    "x": 660,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "vent_status_in",
+    "type": "websocket in",
+    "z": "vent_status_tab",
+    "name": "接收 vent 状态",
+    "server": "",
+    "client": "vent_status_client",
+    "x": 140,
+    "y": 240,
+    "wires": [
+      [
+        "vent_status_json"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_json",
+    "type": "json",
+    "z": "vent_status_tab",
+    "name": "解析 WebSocket JSON",
+    "property": "payload",
+    "action": "obj",
+    "pretty": false,
+    "x": 380,
+    "y": 240,
+    "wires": [
+      [
+        "vent_status_request",
+        "vent_status_debug",
+        "vent_status_sync_reply",
+        "vent_status_pwm_reply",
+        "vent_mongo_prepare",
+        "vent_config_reply"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_debug",
+    "type": "debug",
+    "z": "vent_status_tab",
+    "name": "vent 原始状态",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 640,
+    "y": 300,
+    "wires": []
+  },
+  {
+    "id": "vent_status_format",
+    "type": "function",
+    "z": "vent_status_tab",
+    "name": "校验并显示状态",
+    "func": "const result = msg.payload;\nconst states = {waiting: \"等待采样\", no_pulses: \"无脉冲\", no_qualified_pulses: \"无通过筛选的脉冲\"};\nfunction formatFan(channel) {\n    const fan = result.fans.find(item => item.channel === channel);\n    if (!fan || !Array.isArray(fan.tach)) return {payload: \"无数据\"};\n    const readings = fan.tach.map(tach => {\n        const value = tach.status === \"ok\" && Number.isFinite(tach.rpm)\n            ? Math.round(tach.rpm) + \" RPM\" : (states[tach.status] || \"无数据\");\n        const filter = tach.filter === \"quiet_2ms\" ? \"（2 ms）\" : \"\";\n        return \"GPIO\" + tach.gpio + \" \" + value + filter;\n    });\n    const pwm = fan.pwm_ready ? fan.pwm_percent + \"% PWM\" : \"PWM 故障\";\n    return {payload: [pwm, ...readings].join(\" · \")};\n}\n\nnode.status({fill: \"green\", shape: \"dot\", text: \"sn \" + result.sn});\nreturn [\n    {payload: \"vent\" + String(result.did).padStart(2, \"0\") +\n        \" · \" + new Date().toLocaleTimeString() + \" · 在线\"},\n    formatFan(1), formatFan(2), formatUtc()\n];\n\nfunction formatUtc() {\n    if (result.time_synced === false) return {payload: \"未对时\"};\n    if (result.time_synced !== true || !Number.isFinite(result.t)) {\n        return {payload: \"固件未回传 UTC\"};\n    }\n    const date = new Date(result.t * 1000);\n    const source = {ntp: \"NTP\", http: \"HTTP Date\", manual: \"手动\"}[result.time_source];\n    return {payload: Number.isNaN(date.getTime()) ? \"UTC 无效\" :\n        date.toISOString() + (source ? \" · \" + source : \"\")};\n}",
+    "outputs": 4,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 620,
+    "y": 240,
+    "wires": [
+      [
+        "vent_status_device"
+      ],
+      [
+        "vent_status_fan1"
+      ],
+      [
+        "vent_status_fan2"
+      ],
+      [
+        "vent_status_utc"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_device",
+    "type": "ui_text",
+    "z": "vent_status_tab",
+    "group": "vent_status_group",
+    "order": 2,
+    "width": 9,
+    "height": 1,
+    "name": "设备",
+    "label": "设备",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "x": 890,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "vent_status_fan1",
+    "type": "ui_text",
+    "z": "vent_status_tab",
+    "group": "vent_status_group",
+    "order": 3,
+    "width": 12,
+    "height": 1,
+    "name": "Fan 1",
+    "label": "Fan 1",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "x": 890,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "vent_status_fan2",
+    "type": "ui_text",
+    "z": "vent_status_tab",
+    "group": "vent_status_group",
+    "order": 4,
+    "width": 12,
+    "height": 1,
+    "name": "Fan 2",
+    "label": "Fan 2",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "x": 890,
+    "y": 220,
+    "wires": []
+  },
+  {
+    "id": "vent_status_sync_button",
+    "type": "ui_button",
+    "z": "vent_status_tab",
+    "name": "同步 UTC",
+    "group": "vent_status_group",
+    "order": 5,
+    "width": 3,
+    "height": 1,
+    "passthru": false,
+    "label": "同步 UTC",
+    "tooltip": "将运行 Node-RED 的电脑时间发给 ESP32",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "access_time",
+    "payload": "true",
+    "payloadType": "bool",
+    "topic": "",
+    "topicType": "str",
+    "x": 140,
+    "y": 156,
+    "wires": [
+      [
+        "vent_status_sync_request"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_sync_request",
+    "type": "function",
+    "z": "vent_status_tab",
+    "name": "发送 SetUTCTime",
+    "func": "const now = Date.now();\nconst sn = ((flow.get(\"utcSyncSequence\") || 0) + 1) >>> 0;\nflow.set(\"utcSyncSequence\", sn);\nflow.set(\"utcSyncPending\", sn);\n\nsetTimeout(() => {\n    if (flow.get(\"utcSyncPending\") !== sn) return;\n    flow.set(\"utcSyncPending\", undefined);\n    node.send([null, {payload: \"对时超时，请检查设备连接\"}]);\n}, 5000);\n\nreturn [\n    {payload: JSON.stringify({c: \"SetUTCTime\", sn, t: now / 1000, dt: 0})},\n    {payload: \"等待设备回执…\"}\n];",
+    "outputs": 2,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 390,
+    "y": 156,
+    "wires": [
+      [
+        "vent_status_out"
+      ],
+      [
+        "vent_status_sync_result"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_sync_reply",
+    "type": "function",
+    "z": "vent_status_tab",
+    "name": "确认对时回执",
+    "func": "const result = msg.payload;\nconst pending = flow.get(\"utcSyncPending\");\nif (!result || result.r !== \"SetUTCTime\" ||\n    !Number.isInteger(pending) || result.sn !== pending) return null;\n\nflow.set(\"utcSyncPending\", undefined);\nif (result.s !== true) {\n    const message = result.m === \"Unsupported command\"\n        ? \"请烧录支持 UTC 对时的新固件\"\n        : (result.m || \"设备拒绝对时\");\n    return {payload: message};\n}\nif (!Number.isFinite(result.t)) return {payload: \"回执缺少设备 UTC\"};\nconst date = new Date(result.t * 1000);\nif (Number.isNaN(date.getTime())) return {payload: \"设备 UTC 无效\"};\nreturn {payload: \"已对时 · \" + date.toISOString()};",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 620,
+    "y": 340,
+    "wires": [
+      [
+        "vent_status_sync_result"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_sync_result",
+    "type": "ui_text",
+    "z": "vent_status_tab",
+    "group": "vent_status_group",
+    "order": 6,
+    "width": 9,
+    "height": 1,
+    "name": "对时结果",
+    "label": "对时结果",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "x": 890,
+    "y": 340,
+    "wires": []
+  },
+  {
+    "id": "vent_status_utc",
+    "type": "ui_text",
+    "z": "vent_status_tab",
+    "group": "vent_status_group",
+    "order": 7,
+    "width": 12,
+    "height": 1,
+    "name": "设备 UTC",
+    "label": "设备 UTC",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "x": 890,
+    "y": 280,
+    "wires": []
+  },
+  {
+    "id": "vent_status_pwm_form",
+    "type": "ui_template",
+    "z": "vent_status_tab",
+    "name": "风扇 PWM 控制",
+    "group": "vent_status_group",
+    "order": 8,
+    "width": 12,
+    "height": 4,
+    "format": "<style>\n  .vent-pwm-panel { box-sizing: border-box; width: 100%; padding: 8px 12px 12px; }\n  .vent-pwm-panel h3 { color: #007fa9; font-size: 16px; font-weight: 600; margin: 0 0 12px; }\n  .vent-pwm-panel .vent-pwm-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }\n  .vent-pwm-panel label { display: block; font-size: 14px; }\n  .vent-pwm-panel input { box-sizing: border-box; width: 100%; height: 32px; margin-top: 4px;\n    padding: 4px 2px; border: 0; border-bottom: 1px solid #008fbc; border-radius: 0;\n    background: transparent; color: inherit; font: inherit; }\n  .vent-pwm-panel input:focus { border-bottom-width: 2px; outline: none; }\n  .vent-pwm-panel .vent-pwm-actions { margin-top: 14px; }\n  .vent-pwm-panel .md-button.vent-pwm-button { width: 100%; min-width: 0; height: 44px;\n    margin: 0 !important; line-height: 44px; font-weight: 600; white-space: nowrap;\n    color: #fff !important; background-color: #008fbc !important; }\n  .vent-pwm-panel .md-button.vent-pwm-button:hover:not([disabled]) { background-color: #007da4 !important; }\n  .vent-pwm-panel .md-button.vent-pwm-button[disabled] {\n    color: #5c6970 !important; background-color: #e6edf0 !important; box-shadow: none; }\n</style>\n<form name=\"ventPwmForm\" class=\"vent-pwm-panel\" aria-label=\"风扇 PWM 控制\" novalidate>\n  <h3>PWM 调速</h3>\n  <div class=\"vent-pwm-row\">\n    <label>风扇通道（1 或 2）\n      <input type=\"number\" min=\"1\" max=\"2\" step=\"1\" ng-model=\"pwmInput.channel\" required>\n    </label>\n    <label>目标 PWM（%）\n      <input type=\"number\" min=\"0\" max=\"100\" step=\"1\" ng-model=\"pwmInput.pwm\" required>\n    </label>\n  </div>\n  <div class=\"vent-pwm-row vent-pwm-actions\">\n    <div><md-button type=\"button\" class=\"md-raised md-primary vent-pwm-button\" ng-disabled=\"ventPwmForm.$invalid\"\n      ng-click=\"send({payload: {mode: 'immediate', channel: pwmInput.channel, pwm: pwmInput.pwm}})\">立即执行</md-button></div>\n    <div><md-button type=\"button\" class=\"md-raised md-primary vent-pwm-button\" ng-disabled=\"ventPwmForm.$invalid\"\n      ng-click=\"send({payload: {mode: 'scheduled', channel: pwmInput.channel, pwm: pwmInput.pwm}})\">延迟 5 秒调速</md-button></div>\n  </div>\n</form>",
+    "storeOutMessages": false,
+    "fwdInMessages": false,
+    "resendOnRefresh": false,
+    "templateScope": "local",
+    "className": "",
+    "x": 140,
+    "y": 440,
+    "wires": [
+      [
+        "vent_status_pwm_request"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_pwm_request",
+    "type": "function",
+    "z": "vent_status_tab",
+    "name": "发送 SetPWM",
+    "func": "const input = msg.payload || {};\nconst {channel, pwm, mode} = input;\nif (![1, 2].includes(channel) || !Number.isInteger(pwm) || pwm < 0 || pwm > 100 ||\n    ![\"immediate\", \"scheduled\"].includes(mode)) {\n    return [null, {payload: \"填写风扇通道 1 或 2，以及 0–100 的整数 PWM\"}, null, null, null];\n}\n\nconst commands = flow.get(\"pwmCommands\") || {};\nif (mode === \"scheduled\" && Object.values(commands).some(command => command.mode === \"scheduled\")) {\n    return [null, {payload: \"已有命令在等待执行\"}, null, null, null];\n}\n\nconst sn = ((flow.get(\"pwmSequence\") || 0) + 1) >>> 0;\nconst targetMs = mode === \"scheduled\" ? Date.now() + 5000 : null;\nconst command = {c: \"SetPWM\", sn, id: channel - 1, pwm};\nif (targetMs === null) command.mode = \"immediate\";\nelse command.t = targetMs / 1000;\nflow.set(\"pwmSequence\", sn);\nflow.set(\"pwmDisplayed\", sn);\ncommands[sn] = {channel, pwm, mode};\nflow.set(\"pwmCommands\", commands);\n\nsetTimeout(() => {\n    const current = flow.get(\"pwmCommands\") || {};\n    if (!current[sn]) return;\n    delete current[sn];\n    flow.set(\"pwmCommands\", current);\n    if (flow.get(\"pwmDisplayed\") === sn) {\n        node.send([null, {payload: \"未收到执行回执，请查看当前 PWM\"}, null, null, null]);\n    }\n}, mode === \"immediate\" ? 5000 : 10000);\n\nreturn [\n    {payload: JSON.stringify(command)},\n    {payload: (mode === \"immediate\" ? \"等待立即执行回执\" : \"等待排程回执\") +\n        \" · Fan \" + channel + \" → \" + pwm + \"%\"},\n    {payload: targetMs === null ? \"—\" : new Date(targetMs).toISOString()},\n    {payload: \"—\"},\n    {payload: \"—\"}\n];",
+    "outputs": 5,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 390,
+    "y": 440,
+    "wires": [
+      [
+        "vent_status_out"
+      ],
+      [
+        "vent_status_pwm_result"
+      ],
+      [
+        "vent_status_pwm_target"
+      ],
+      [
+        "vent_status_pwm_actual"
+      ],
+      [
+        "vent_status_pwm_delta"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_pwm_reply",
+    "type": "function",
+    "z": "vent_status_tab",
+    "name": "校验 PWM 回执",
+    "func": "const result = msg.payload;\nif (!result || result.r !== \"SetPWM\" || !Number.isInteger(result.sn)) return null;\nconst commands = flow.get(\"pwmCommands\") || {};\nconst pending = commands[result.sn];\nif (!pending) return null;\n\nconst succeeded = result.s === true;\nif (!succeeded || result.stage === \"executed\") {\n    delete commands[result.sn];\n    flow.set(\"pwmCommands\", commands);\n}\nif (flow.get(\"pwmDisplayed\") !== result.sn) return null;\n\nif (!succeeded) {\n    const oldFirmware = pending.mode === \"immediate\" &&\n        [\"t must be UTC Unix seconds\", \"Synchronize UTC first\"].includes(result.m);\n    const message = oldFirmware ? \"请烧录支持立即执行的固件\" : ({\n        \"Synchronize UTC first\": \"请先同步 UTC\",\n        \"Overridden by serial control\": \"已取消，串口接管\",\n        \"Overridden by immediate PWM\": \"已取消，同通道立即指令接管\",\n        \"Unsupported command\": \"请烧录支持 PWM 控制的固件\",\n        \"Target UTC time has passed\": \"计划时间已过，请重新同步 UTC\"\n    }[result.m] || result.m || \"设备拒绝 PWM 指令\");\n    return [{payload: message}, null, null, null];\n}\n\nfunction utc(seconds) {\n    if (!Number.isFinite(seconds)) return {payload: \"—\"};\n    const date = new Date(seconds * 1000);\n    return {payload: Number.isNaN(date.getTime()) ? \"—\" : date.toISOString()};\n}\nif (result.stage === \"scheduled\") {\n    return [{payload: \"ESP32 已排程\"}, utc(result.target_t), null, null];\n}\nif (result.stage !== \"executed\") return null;\n\nconst label = \" · Fan \" + pending.channel + \" → \" + pending.pwm + \"%\";\nif (pending.mode === \"immediate\") {\n    return [\n        {payload: \"已立即执行\" + label},\n        {payload: \"—\"},\n        Number.isFinite(result.t) ? utc(result.t) : {payload: \"设备未对时\"},\n        {payload: \"—\"}\n    ];\n}\nconst delay = result.delta_ms;\nreturn [\n    {payload: \"已执行\" + label},\n    utc(result.target_t),\n    utc(result.t),\n    {payload: Number.isFinite(delay) ? (delay > 0 ? \"+\" : \"\") + delay + \" ms\" : \"—\"}\n];",
+    "outputs": 4,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 620,
+    "y": 490,
+    "wires": [
+      [
+        "vent_status_pwm_result"
+      ],
+      [
+        "vent_status_pwm_target"
+      ],
+      [
+        "vent_status_pwm_actual"
+      ],
+      [
+        "vent_status_pwm_delta"
+      ]
+    ]
+  },
+  {
+    "id": "vent_status_pwm_result",
+    "type": "ui_text",
+    "z": "vent_status_tab",
+    "group": "vent_status_group",
+    "order": 9,
+    "width": 12,
+    "height": 1,
+    "name": "执行状态",
+    "label": "执行状态",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "x": 890,
+    "y": 400,
+    "wires": []
+  },
+  {
+    "id": "vent_status_pwm_target",
+    "type": "ui_text",
+    "z": "vent_status_tab",
+    "group": "vent_status_group",
+    "order": 10,
+    "width": 12,
+    "height": 1,
+    "name": "计划时间（UTC）",
+    "label": "计划时间（UTC）",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "x": 890,
+    "y": 440,
+    "wires": []
+  },
+  {
+    "id": "vent_status_pwm_actual",
+    "type": "ui_text",
+    "z": "vent_status_tab",
+    "group": "vent_status_group",
+    "order": 11,
+    "width": 12,
+    "height": 1,
+    "name": "实际写入时间（UTC）",
+    "label": "实际写入时间（UTC）",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "x": 890,
+    "y": 480,
+    "wires": []
+  },
+  {
+    "id": "vent_status_pwm_delta",
+    "type": "ui_text",
+    "z": "vent_status_tab",
+    "group": "vent_status_group",
+    "order": 12,
+    "width": 12,
+    "height": 1,
+    "name": "实际减计划",
+    "label": "实际减计划",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "x": 890,
+    "y": 520,
+    "wires": []
+  },
+  {
+    "id": "vent_mongo_client",
+    "type": "mongodb4-client",
+    "z": "vent_status_tab",
+    "name": "本机 sd5531",
+    "protocol": "mongodb",
+    "hostname": "127.0.0.1",
+    "port": "27017",
+    "dbName": "sd5531",
+    "appName": "sd5531-vent",
+    "authSource": "",
+    "authMechanism": "DEFAULT",
+    "tls": false,
+    "tlsCAFile": "",
+    "tlsCertificateKeyFile": "",
+    "tlsInsecure": false,
+    "connectTimeoutMS": "4000",
+    "socketTimeoutMS": "0",
+    "minPoolSize": "0",
+    "maxPoolSize": "5",
+    "maxIdleTimeMS": "0",
+    "uri": "",
+    "advanced": "{\"serverSelectionTimeoutMS\":4000}",
+    "uriTabActive": "tab-uri-simple"
+  },
+  {
+    "id": "vent_mongo_arm_rpm",
+    "type": "inject",
+    "z": "vent_status_tab",
+    "name": "记录下一笔实板 RPM",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      },
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "0.1",
+    "topic": "vent_mongo_rpm",
+    "payload": "",
+    "payloadType": "date",
+    "x": 610,
+    "y": 580,
+    "wires": [
+      [
+        "vent_mongo_prepare"
+      ]
+    ]
+  },
+  {
+    "id": "vent_mongo_arm_pwm",
+    "type": "inject",
+    "z": "vent_status_tab",
+    "name": "记录下一条 PWM 执行回执",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      },
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "0.1",
+    "topic": "vent_mongo_pwm",
+    "payload": "",
+    "payloadType": "date",
+    "x": 610,
+    "y": 620,
+    "wires": [
+      [
+        "vent_mongo_prepare"
+      ]
+    ]
+  },
+  {
+    "id": "vent_mongo_prepare",
+    "type": "function",
+    "z": "vent_status_tab",
+    "name": "生成实板记录",
+    "func": "const topic = msg.topic;\nif (topic === \"vent_mongo_rpm\" || topic === \"vent_mongo_pwm\") {\n    flow.set(topic, Date.now() + 30000);\n    node.status({fill: \"yellow\", shape: \"ring\", text: topic === \"vent_mongo_rpm\" ? \"等待有效 RPM\" : \"等待 PWM 执行回执\"});\n    return null;\n}\n\nconst p = msg.payload;\nif (!p || p.s !== true) return null;\nconst receivedAt = new Date();\nlet record;\nlet key;\nlet deviceId;\n\nif (p.r === \"GetStatus\" && p.dtype === \"vent\" && Number.isInteger(p.did) && Array.isArray(p.fans)) {\n    deviceId = \"vent\" + String(p.did).padStart(2, \"0\");\n    flow.set(\"ventMongoDevice\", deviceId);\n    key = \"vent_mongo_rpm\";\n    if ((flow.get(key) || 0) < receivedAt.getTime()) return null;\n    // 优先保存已验证的 Fan 2 GPIO13，其他有效测速输入也能用于一次采样。\n    const available = p.fans.flatMap(fan => (fan.tach || []).filter(tach =>\n        tach.status === \"ok\" && Number.isFinite(tach.rpm) && tach.rpm > 0\n    ).map(tach => ({fan, tach})));\n    const selected = available.find(({fan, tach}) => fan.channel === 2 && tach.gpio === 13) || available[0];\n    if (!selected) return null;\n    const {fan,tach} = selected;\n    record = {record_type:\"rpm\", channel:fan.channel, tach_gpio:tach.gpio,\n              rpm:tach.rpm, pwm_percent:fan.pwm_percent, filter:tach.filter};\n    if (p.time_synced === true && Number.isFinite(p.t) &&\n        Number.isInteger(p.uptime_ms) && Number.isInteger(tach.sample_ended_ms)) {\n        const age = (p.uptime_ms - tach.sample_ended_ms) >>> 0;\n        if (age < 60000) record.sampled_at = new Date(Math.round(p.t * 1000) - age);\n    }\n} else if (p.r === \"SetPWM\" && p.stage === \"executed\" && Number.isInteger(p.sn) &&\n           [0, 1].includes(p.id) && Number.isInteger(p.pwm) && p.pwm >= 0 && p.pwm <= 100) {\n    key = \"vent_mongo_pwm\";\n    if ((flow.get(key) || 0) < receivedAt.getTime()) return null;\n    deviceId = flow.get(\"ventMongoDevice\");\n    if (!deviceId) return null;\n    record = {record_type:\"pwm_execution\", channel:p.id+1, pwm_percent:p.pwm,\n              command_sequence:p.sn, mode:p.mode === \"immediate\" ? \"immediate\" : \"scheduled\",\n              stage:p.stage};\n    if (Number.isFinite(p.t)) record.executed_at = new Date(Math.round(p.t * 1000));\n    if (Number.isFinite(p.target_t)) record.target_at = new Date(Math.round(p.target_t * 1000));\n    if (Number.isFinite(p.delta_ms)) record.delta_ms = p.delta_ms;\n} else {\n    return null;\n}\n\nflow.set(key, undefined);\nmsg.payload = [{schema_version:1, device_type:\"vent\", device_id:deviceId,\n                received_at:receivedAt, ...record}];\nnode.status({fill: \"green\", shape: \"dot\", text: record.record_type + \" → MongoDB\"});\nreturn msg;",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 870,
+    "y": 600,
+    "wires": [
+      [
+        "vent_mongo_insert"
+      ]
+    ]
+  },
+  {
+    "id": "vent_mongo_insert",
+    "type": "mongodb4",
+    "z": "vent_status_tab",
+    "clientNode": "vent_mongo_client",
+    "mode": "collection",
+    "collection": "vent",
+    "operation": "insertOne",
+    "output": "toArray",
+    "maxTimeMS": "4000",
+    "handleDocId": false,
+    "name": "写入 vent",
+    "x": 1070,
+    "y": 600,
+    "wires": [
+      [
+        "vent_mongo_ack"
+      ]
+    ]
+  },
+  {
+    "id": "vent_mongo_ack",
+    "type": "debug",
+    "z": "vent_status_tab",
+    "name": "MongoDB 写入回执",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1280,
+    "y": 600,
+    "wires": []
+  },
+  {
+    "id": "vent_mongo_query_trigger",
+    "type": "inject",
+    "z": "vent_status_tab",
+    "name": "查最近 10 条 vent 记录",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      },
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": "0.1",
+    "topic": "vent_mongo_query",
+    "payload": "",
+    "payloadType": "date",
+    "x": 610,
+    "y": 690,
+    "wires": [
+      [
+        "vent_mongo_query"
+      ]
+    ]
+  },
+  {
+    "id": "vent_mongo_query",
+    "type": "function",
+    "z": "vent_status_tab",
+    "name": "查询条件",
+    "func": "msg.payload = [{device_type:\"vent\"}, {sort:{received_at:-1}, limit:10}];\nreturn msg;",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 850,
+    "y": 690,
+    "wires": [
+      [
+        "vent_mongo_find"
+      ]
+    ]
+  },
+  {
+    "id": "vent_mongo_find",
+    "type": "mongodb4",
+    "z": "vent_status_tab",
+    "clientNode": "vent_mongo_client",
+    "mode": "collection",
+    "collection": "vent",
+    "operation": "find",
+    "output": "toArray",
+    "maxTimeMS": "4000",
+    "handleDocId": false,
+    "name": "查询 vent",
+    "x": 1070,
+    "y": 690,
+    "wires": [
+      [
+        "vent_mongo_found"
+      ]
+    ]
+  },
+  {
+    "id": "vent_mongo_found",
+    "type": "debug",
+    "z": "vent_status_tab",
+    "name": "MongoDB 查询结果",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1280,
+    "y": 690,
+    "wires": []
+  },
+  {
+    "id": "vent_config_dashboard",
+    "type": "ui_tab",
+    "z": "vent_status_tab",
+    "name": "vent 配置",
+    "icon": "settings",
+    "order": 3,
+    "disabled": false,
+    "hidden": false
+  },
+  {
+    "id": "vent_config_group",
+    "type": "ui_group",
+    "z": "vent_status_tab",
+    "name": "LittleFS 配置",
+    "tab": "vent_config_dashboard",
+    "order": 1,
+    "disp": true,
+    "width": "12",
+    "collapse": false
+  },
+  {
+    "id": "vent_config_form",
+    "type": "ui_template",
+    "z": "vent_status_tab",
+    "name": "读写设备配置",
+    "group": "vent_config_group",
+    "order": 1,
+    "width": 12,
+    "height": 8,
+    "format": "<style>\n  .vent-config { width: 100%; box-sizing: border-box; padding: 10px 12px; }\n  .vent-config textarea { display: block; box-sizing: border-box; width: 100%; height: 238px; padding: 8px;\n    border: 1px solid #bccdd4; border-radius: 3px; background: transparent; color: inherit;\n    font: 13px/1.4 Consolas, monospace; resize: vertical; }\n  .vent-config .vent-config-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }\n  .vent-config .md-button { margin: 0 !important; height: 44px; color: #fff !important;\n    background-color: #008fbc !important; }\n  .vent-config .md-button[disabled] { background-color: #e6edf0 !important; color: #5c6970 !important; box-shadow: none; }\n</style>\n<div class=\"vent-config\">\n  <label for=\"vent-config-text\">设备配置 JSON</label>\n  <p>对时方式：0 = NTP，1 = HTTP Date。新 AP 可填写 pwd，已有 AP 省略 pwd 会保留密码。</p>\n  <textarea id=\"vent-config-text\" spellcheck=\"false\" ng-model=\"ventConfigText\"></textarea>\n  <div class=\"vent-config-actions\">\n    <md-button type=\"button\" class=\"md-raised\" ng-click=\"send({payload:{action:'read'}})\">读取配置</md-button>\n    <md-button type=\"button\" class=\"md-raised\" ng-disabled=\"!ventConfigText\"\n      ng-click=\"send({payload:{action:'save',text:ventConfigText}})\">保存配置</md-button>\n  </div>\n  <p role=\"status\" ng-bind=\"msg.payload\"></p>\n</div>\n<script>\n(function (scope) {\n  scope.$watch('msg', function (msg) {\n    if (msg && typeof msg.configJson === 'string') scope.ventConfigText = msg.configJson;\n  });\n})(scope);\n</script>",
+    "storeOutMessages": false,
+    "fwdInMessages": false,
+    "resendOnRefresh": false,
+    "templateScope": "local",
+    "className": "",
+    "x": 160,
+    "y": 800,
+    "wires": [
+      [
+        "vent_config_request"
+      ]
+    ]
+  },
+  {
+    "id": "vent_config_request",
+    "type": "function",
+    "z": "vent_status_tab",
+    "name": "发送 GetConfig / SetConfig",
+    "func": "const input=msg.payload || {};\nif (flow.get(\"ventConfigPending\")) return [null,{payload:\"正在等待配置回执\"}];\nlet config;\nif (input.action === \"save\") {\n    try { config=JSON.parse(input.text); }\n    catch { return [null,{payload:\"配置 JSON 格式有误\"}]; }\n    if (!config || Array.isArray(config) || typeof config !== \"object\") {\n        return [null,{payload:\"配置必须是 JSON 对象\"}];\n    }\n} else if (input.action !== \"read\") return null;\n\nconst sn=((flow.get(\"ventConfigSequence\")||0)+1)>>>0;\nconst command=input.action === \"save\" ? {c:\"SetConfig\",sn,config} : {c:\"GetConfig\",sn};\nconst wire=JSON.stringify(command);\nif (Buffer.byteLength(wire,\"utf8\") > 4096) return [null,{payload:\"配置超过设备可接受的大小\"}];\nflow.set(\"ventConfigSequence\",sn);\nflow.set(\"ventConfigPending\",{r:command.c,sn,audit:msg.audit===true});\nsetTimeout(()=>{\n    if (flow.get(\"ventConfigPending\")?.sn !== sn) return;\n    flow.set(\"ventConfigPending\",undefined);\n    node.send([null,{payload:\"配置请求超时\"}]);\n},6000);\nreturn [{payload:wire},{payload:input.action===\"save\" ? \"正在保存配置\" : \"正在读取配置\"}];",
+    "outputs": 2,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 455,
+    "y": 800,
+    "wires": [
+      [
+        "vent_status_out"
+      ],
+      [
+        "vent_config_form"
+      ]
+    ]
+  },
+  {
+    "id": "vent_config_reply",
+    "type": "function",
+    "z": "vent_status_tab",
+    "name": "核对配置回执",
+    "func": "const result=msg.payload;\nconst pending=flow.get(\"ventConfigPending\");\nif (!pending || !result || result.r!==pending.r || result.sn!==pending.sn) return null;\nflow.set(\"ventConfigPending\",undefined);\nif (result.s!==true) return [null,{payload:result.m===\"Unsupported command\" ? \"请烧录支持 LittleFS 配置的新固件\" : (result.m || \"配置操作失败\")},null];\nif (result.r===\"SetConfig\") return [{payload:{action:\"read\"},audit:true},{payload:\"已保存，重启 ESP32 后生效\"},null];\n\nconst c=result.config;\nif (!c || !Array.isArray(c.apList) || !Array.isArray(c.timeSync)) return [null,{payload:\"设备未返回有效配置\"},null];\nconst config={\n    deviceType:c.deviceType,deviceID:c.deviceID,minPwm:c.minPwm,maxPwm:c.maxPwm,\n    apList:c.apList.map(({ssid,waitTime,retryCount,active})=>({ssid,waitTime,retryCount,active})),\n    timeSync:c.timeSync.map(({mode,server,waitTime,retryCount})=>({mode,server,waitTime,retryCount}))\n};\nconst message=result.restart_required ? \"已保存配置，重启 ESP32 后生效\" : \"已读取配置 · \" + (result.source || \"\");\nconst ui={payload:message,configJson:JSON.stringify(config,null,2)};\nconst deviceId=flow.get(\"ventMongoDevice\");\nconst audit=pending.audit && deviceId ? {payload:[{schema_version:1,device_type:\"vent\",device_id:deviceId,\n    received_at:new Date(),record_type:\"config_change\",restart_required:true,config}]} : null;\nreturn [null,ui,audit];",
+    "outputs": 3,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 680,
+    "y": 800,
+    "wires": [
+      [
+        "vent_config_request"
+      ],
+      [
+        "vent_config_form"
+      ],
+      [
+        "vent_mongo_insert"
+      ]
+    ]
+  }
+]

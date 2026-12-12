@@ -22,3 +22,9 @@ SD5531 Team 05 通风模块。主控使用 ESP32-C3，控制两路 12 V 四线�
 首次联网时，在 FanFourWire 目录建立本机私有的 `secrets.h`，按需定义 `VENT_WIFI_SSID`、`VENT_WIFI_PASSWORD` 和 `VENT_DEVICE_ID`。固件优先读取板上有效的 LittleFS 配置。
 
 两套工程均已通过本次编译验证。此前台架记录验证了新 TACH 引脚的全速读数，低速误计数仍待解决。本次发布未烧录或重做硬件验证。
+
+## Node-RED 本地示例
+
+导入 [vent-status-flow.json](node-red/vent-status-flow.json)。示例使用 `node-red-dashboard`、`node-red-contrib-mongodb4` 和本机 MongoDB。WebSocket 默认地址为 `ws://vent00.local/ws`，可按设备编号或启动时串口输出调整。数据库默认指向 `127.0.0.1:27017`。
+
+示例沿用原有数据入库逻辑。Fan 2 优先查找旧 GPIO13，找不到时取首个有效 TACH 通道。当前固件中 Fan 2 的唯一 TACH 输入是 GPIO1。实板联调时，可核对入库记录的引脚和转速。
